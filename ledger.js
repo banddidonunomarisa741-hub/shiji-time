@@ -66,9 +66,29 @@ function range(rows,from,to,now=Date.now()){
  }
  return {clips,sum,totals,by,missing:Math.max(0,to-from-sum)}
 }
-function openStore(onchange){
+// Point events have their own store. A still-open 1.0 tab can keep projecting
+// durations, and an older backup never receives a fake time interval.
+function normalYawn(o){
+ if(!o||o.kind!=='yawn'||!isId(o.id)||!isId(o.target)||!validTime(o.at)||
+    o.at>Date.now()+DAY||!validTime(o.when)||o.when>o.at+60000||typeof o.deleted!=='boolean')return null;
+ return {id:o.id,kind:'yawn',target:o.target,at:o.at,when:o.when,deleted:o.deleted}
+}
+function yawn(when=Date.now(),prev=null,deleted=false){
+ const key=id();
+ return {id:key,kind:'yawn',target:prev?.target||key,
+   at:prev?Math.max(Date.now(),prev.at+1):when,when,deleted}
+}
+function yawnList(items){
+ const last=new Map();
+ for(const item of items){
+   const p=last.get(item.target);
+   if(!p||item.at>p.at||(p.at===item.at&&item.id>p.id))last.set(item.target,item)
+ }
+ return [...last.values()].filter(x=>!x.deleted).sort((a,b)=>b.when-a.when||b.id.localeCompare(a.id))
+}
+function openStore(onchange,point=false){
  let entries=new Map(),db;
- const ch=typeof BroadcastChannel==='function'?new BroadcastChannel('shiji-events-v1'):null;
+ const ch=typeof BroadcastChannel==='function'?new BroadcastChannel(point?'shiji-yawns-v1':'shiji-events-v1'):null;
  const load=()=>new Promise((resolve,reject)=>{
     const read=db.transaction('events').objectStore('events').getAll();
     read.onsuccess=()=>{let changed=false;for(let item of read.result)if(!entries.has(item.id)){entries.set(item.id,item);changed=true}resolve(changed)};
@@ -76,7 +96,7 @@ function openStore(onchange){
  });
  async function init(){
    db=await new Promise((resolve,reject)=>{
-    const request=indexedDB.open('shiji-time-v1',1);
+    const request=indexedDB.open(point?'shiji-yawn-points-v1':'shiji-time-v1',1);
     request.onupgradeneeded=()=>request.result.createObjectStore('events',{keyPath:'id'});
     request.onsuccess=()=>resolve(request.result);
     request.onerror=()=>reject(request.error)
@@ -90,7 +110,7 @@ function openStore(onchange){
    const next=new Map();
    for(let v of items){
      if(v&&entries.has(v.id))continue;
-     let o=normal(v);if(!o)throw Error('存在无效记录，请检查格式或设备时间');
+     let o=point?normalYawn(v):normal(v);if(!o)throw Error('存在无效记录，请检查格式或设备时间');
      next.set(o.id,o);
    }
    if(!next.size)return false;
@@ -105,5 +125,5 @@ function openStore(onchange){
  }
  return {init,merge,read:()=>Array.from(entries.values()),has:id=>entries.has(id),reload:async()=>{if(await load())onchange('tab')}}
 }
-globalThis.Ledger={DAY,day,start,stamp,fmt,jump,parse,kinds,names,normal,op,undo,project,range,openStore}
+globalThis.Ledger={DAY,day,start,stamp,fmt,jump,parse,kinds,names,normal,op,undo,project,range,openStore,yawn,yawnList,normalYawn}
 })();

@@ -43,3 +43,17 @@ body:has(dialog[open]){overflow:hidden}dialog{border:1px solid var(--line);width
 @media(max-width:376px){.header nav{gap:6px}.header nav svg{width:15px}.header nav button{gap:3px}.tools{gap:2px}.bj{font-size:0}.clockfoot{gap:8px;font-size:11px}.clockfoot span+span{padding-left:8px}.clockfoot b{font-size:11px}.tile{min-height:135px}.sub button{font-size:12px;padding:0 3px}.sub{left:8px;right:8px}.event{gap:4px}.timeline,.analysis{padding:12px}.event b{font-size:12px}.center strong{font-size:26px}.toggle button{padding:0 6px}.event>svg{display:none}.event{grid-template-columns:30px .82fr 1.1fr .9fr}.activity{font-size:12px}.center small{font-size:11px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 
+
+/* Point log next to the date on desktop, in thumb reach on phones. */
+.yawnbar,.momHead,.moment,.yawnHistory{display:flex;align-items:center}
+.yawnbar{justify-content:space-between;gap:12px;padding:8px 13px 8px 9px;margin:0 0 16px;background:#fff;border:1px solid var(--line);border-radius:17px}
+.yawnAction{font-size:15px;background:#233e44;color:#fff;min-height:42px;padding:0 18px;gap:10px;min-width:122px}
+.yawnAction svg:first-child{color:#ffe099}.yawnAction:hover{background:#31555e;color:#fff}.yawnAction:active{background:var(--accent)}
+.yawnHistory{gap:14px;font-size:14px;min-height:41px;flex:auto;justify-content:flex-start;padding:4px 6px;white-space:nowrap;color:var(--text)}
+.yawnHistory small{margin-left:auto;color:var(--quiet);font-size:13px}.yawnHistory b{font-size:16px;font-weight:700;color:var(--ink)}
+.yawnHistory:hover{background:#f7f9f7}.yawnDot{position:absolute;top:50%;width:9px;height:9px;box-shadow:0 0 0 1px #152b3590;border:1.5px solid white;border-radius:50%;transform:translate(-50%,-50%);background:#203d47}
+.momHead{justify-content:space-between;gap:8px}.moment{width:100%;justify-content:space-between;padding:12px 2px;font-weight:500;border-top:1px solid var(--line);border-radius:0}.moment time{font-size:16px;font-weight:600;letter-spacing:.4px}.moment span{color:var(--quiet);margin-left:auto;padding-right:9px;font-size:14px}.moment svg{color:#839094}.moments h3{font-size:14px;color:var(--quiet);margin:18px 0 8px}
+@media(min-width:761px){.yawnbar{margin-top:-6px}.daybar{margin-bottom:18px}.yawnbar{padding:7px 15px 7px 8px}.yawnAction{min-height:40px}}
+@media(max-width:760px){.yawnbar{padding:6px 7px;margin:0 0 10px;gap:5px;border-radius:15px}.yawnHistory{gap:6px;min-height:40px;font-size:13px}.yawnAction{min-width:100px;padding:0 11px;gap:6px}.yawnHistory small{font-size:12px}.yawnHistory b{font-size:14px}.yawnAction svg:first-child{width:20px}.yawnAction svg:last-child{width:14px}}
+@media(max-width:375px){.yawnHistory{padding:3px;gap:3px;font-size:12px}.yawnHistory small{font-size:11px}.yawnHistory svg{width:12px}.yawnAction{min-width:87px;gap:5px;padding:0 9px}.yawnbar{gap:3px}.yawnHistory[data-n="30"] small,.yawnHistory[data-n="7"] small{display:none}.yawnHistory[data-n="30"] svg,.yawnHistory[data-n="7"] svg{margin-left:auto}}
+

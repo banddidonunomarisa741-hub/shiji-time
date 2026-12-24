@@ -154,9 +154,16 @@
       if(!this.peers.size && this.routes.length===1)this._route(URLS[1]);
       for (const r of this.routes) if(r.ready)this._hello(r);
     }
-    _snapshot() {
-      if(!this.cache) this.cache=snapshot(this.read());
-      return this.cache;
+    _snapshot(full=true) {
+      // Negotiate point events only with peers that can read them. 1.0
+      // receives an unchanged duration-only digest and payload.
+      if(!this.cache)this.cache={};
+      const key=full?'all':'time';
+      if(!this.cache[key]){
+        const rows=this.read();
+        this.cache[key]=snapshot(full?rows:rows.filter(o=>o.kind!=='yawn'))
+      }
+      return this.cache[key];
     }
     async _hello(r) {
       const s=this.session;
@@ -164,7 +171,7 @@
         const snap=await this._snapshot();
         if(!this.running || s!==this.session)return;
         r.lastHello=Date.now();
-        await this._send(r,{k:'h',d:snap.root});
+        await this._send(r,{k:'h',d:snap.root,points:1});
       } catch (_) { if(this.running && s===this.session)this._state('error'); }
     }
     async _send(r,msg) {
@@ -192,9 +199,9 @@
       this.seen.add(marker);
       if(this.seen.size>4096)this.seen.delete(this.seen.values().next().value);
       if(m.k==='h' && rootOK(m.d)) {
-        const snap=await this._snapshot();
+        const snap=await this._snapshot(m.points===1);
         if(!this.running || s!==this.session)return;
-        await this._send(r,{k:'a',to:m.from,d:snap.root,b:snap.root===m.d?null:snap.sums});
+        await this._send(r,{k:'a',to:m.from,d:snap.root,b:snap.root===m.d?null:snap.sums,points:1});
         if(!this.peers.get(m.from)?.has(r) && Date.now()-r.lastHello>800)this._hello(r);
         return;
       }
@@ -202,7 +209,7 @@
         if(!this.peers.has(m.from))this.peers.set(m.from,new Map());
         this.peers.get(m.from).set(r,Date.now());
         this._update();
-        const own=await this._snapshot();
+        const own=await this._snapshot(m.points===1);
         if(!this.running || this.session!==s || own.root===m.d || !Array.isArray(m.b) ||
            m.b.length!==BINS || !m.b.every(v=>v===''||rootOK(v)))return;
         const pair=m.from+':'+own.root+':'+m.d;

@@ -2,6 +2,7 @@
 const L=Ledger,$=q=>document.querySelector(q),root=$('#root'),modal=$('#modal');
 const esc=s=>String(s??'').replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]));
 const icons={
+ yawn:'M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 1 1 19 0M6.8 9.3q1.6 1.5 3.2 0m4 0q1.6 1.5 3.2 0M14.2 15a2.2 2.8 0 1 1-4.4 0 2.2 2.8 0 0 1 4.4 0',
  clock:'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 7v6l3 2',
  chart:'M4 20V9M12 20V4M20 20v-7',
  calendar:'M5 5h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V7q0-2 2-2M3 10h18M8 3v4m8-4v4',
@@ -89,6 +90,22 @@ const monthDay=d=>`${+d.slice(5,7)}月${+d.slice(8,10)}日`;
 const today=()=>L.day(Date.now());
 const browser=!window.ShijiAndroid&&location.hostname!=='127.0.0.1'&&location.hostname!=='localhost';
 let date=today(),follow=true,view=new URLSearchParams(location.search).get('view')==='stats'?'stats':'track',span=7,filter='',rows=[],clips=[],undoable=null,flashTimer,link=null,status='solo',candidate='',promptInstall,ready=false;
+let yawns=[];
+const points=L.openStore(src=>{
+ yawns=L.yawnList(points.read());
+ if(src!=='peer')link?.changed();
+ if(ready){
+    render();
+    if(modal.open&&modal.dataset.mode==='yawns')showYawns(+modal.dataset.span||1)
+ }
+},true);
+async function mergeAll(items,src='peer'){
+ const normal=[],extra=[];
+ for(const o of items)(o?.kind==='yawn'?extra:normal).push(o);
+ const a=normal.length?await store.merge(normal,src):false;
+ const b=extra.length?await points.merge(extra,src):false;
+ return a||b
+}
 const store=L.openStore(src=>{
  rows=L.project(store.read());
  if(src!=='peer')link?.changed();
@@ -114,6 +131,53 @@ function header(){
 function dayBar(){
  const t=date===today();
  return `<div class="daybar"><div class="daypick"><button class="datebtn" data-a="pick">${icon('calendar',19)}${t?'今天':(date.slice(0,4)!==today().slice(0,4)?date.slice(0,4)+'年':'')+monthDay(date)}<span>${t?monthDay(date)+' · ':''}周${weekday(date)}</span></button>${btn('prev','','left','iconbtn','前一天')}${t?'':btn('next','','right','iconbtn','后一天')+btn('today','今天','','backtoday')}</div><div class="bj"><i></i>北京时间 <b id="wall">${L.fmt(Date.now(),true)}</b></div></div>`
+}
+function yawnTime(t){return L.fmt(t,true)+'.'+String(t%1000).padStart(3,'0')}
+function onDate(d,n=1){
+ const until=L.start(d)+L.DAY;
+ return yawns.filter(x=>x.when>=until-n*L.DAY&&x.when<until)
+}
+function yawnPanel(){
+ const n=view==='stats'?span:1,todayView=date===today(),marks=onDate(date,n);
+ const last=marks[0]?.when;
+ const recent=last?(n>1?L.day(last).slice(5)+' ':'')+L.fmt(last,true):'';
+ const period=n>1?`近 ${n} 天`:todayView?'今天':'当天';
+ return `<div class="yawnbar">
+ ${todayView?`<button type="button" class="yawnAction" data-a="yawn" aria-label="记录一次哈欠" title="记录此刻，不结束计时">${icon('yawn',22)}哈欠 ${icon('plus',16)}</button>`:btn('yawnAdd','补记哈欠','plus','outline')}
+ <button class="yawnHistory" data-a="yawns" data-n="${n}" aria-label="查看哈欠时间">
+ <span>${period} <b>${marks.length}</b> 次</span><small>${recent?'最近 '+recent:'查看时间'}</small>${icon('right',16)}</button></div>`
+}
+async function recordYawn(when){
+ const o=L.yawn(when);
+ await points.merge([o],'local');
+ flash('哈欠 '+L.fmt(when,true),{mark:o});
+ try{if(!window.ShijiAndroid&&navigator.vibrate)navigator.vibrate(15)}catch{}
+}
+function showYawns(n=1){
+ const data=onDate(date,n);
+ let previous='';
+ const html=data.map(o=>{
+    const day=L.day(o.when),head=day===previous?'':`<h3>${monthDay(day)} · 周${weekday(day)}</h3>`;previous=day;
+    const k=onNow(o.when)?.k;
+    return head+`<button type="button" class="moment" data-a="yawnEdit:${o.id}"><time>${yawnTime(o.when)}</time><span>${k?label(k):'未记录活动'}</span>${icon('edit',16)}</button>`
+ }).join('');
+ popup('哈欠记录',`<div class="momHead"><b>${n>1?'近 '+n+' 天':monthDay(date)} · ${data.length} 次</b>${btn('yawnAdd','补记','plus','outline')}</div>
+ <p class="desc">北京时间，按点击时刻记录。活动根据时间线匹配，不占用计时。</p>
+ <div class="moments">${html||'<p class="explain">这段时间还没记过哈欠。</p>'}</div>`);
+ modal.dataset.mode='yawns';modal.dataset.span=n
+}
+function editYawn(o=null){
+ const when=o?o.when:Math.min(Date.now(),L.start(date)+L.DAY-1000);
+ const time=L.stamp(when).slice(0,11)+yawnTime(when);
+ form(o?'修改哈欠时间':'补记哈欠',`<label>日期和时间（北京）<input type="datetime-local" name="when" required step="0.001" value="${time}"></label><p class="desc">只更改这个时间点，不会调整任何活动时长。</p>`,
+ async d=>{
+    const next=L.parse(d.when);
+    if(!Number.isFinite(next)||next>Date.now()||next<L.start('2000-01-02'))throw Error('请选择有效的过去时间');
+    if(o&&!yawns.some(y=>y.id===o.id))throw Error('这条记录已变化，请重新打开');
+    const item=L.yawn(next,o);if(!o)item.at=Date.now();
+    await points.merge([item],'local');
+    showDate(L.day(next));flash('已保存 '+L.fmt(next,true),{mark:item,before:o})
+ },'保存',o?btn('yawnDel:'+o.id,'删除','trash','bad'):'')
 }
 function point(f,r){
  const a=2*Math.PI*f;
@@ -162,7 +226,8 @@ function bar(data){
  const from=L.start(date);
  let bars=data.clips.map(c=>`<i title="${label(c.k)} · ${how(c.e-c.s)}" style="left:${100*(c.s-from)/L.DAY}%;width:${100*(c.e-c.s)/L.DAY}%;background:${types[L.kinds[c.k]].tone}"></i>`).join('');
  const nowMark=date===today()?`<span class="mark" style="left:${Math.min(100,(Date.now()-from)/864000)}%"></span>`:'';
- return `<div class="strip">${bars}${nowMark}</div><div class="scale">${[0,3,6,9,12,15,18,21,24].map(t=>`<span>${pad(t)}:00</span>`).join('')}</div>`
+ const marks=onDate(date).map(o=>`<b class="yawnDot" title="哈欠 ${yawnTime(o.when)}" style="left:${(o.when-from)/864000}%"></b>`).join('');
+ return `<div class="strip">${bars}${nowMark}${marks}</div><div class="scale">${[0,3,6,9,12,15,18,21,24].map(t=>`<span>${pad(t)}:00</span>`).join('')}</div>`
 }
 function timeRow(c,i){
  const {s,e,k,original:o}=c,t=L.kinds[k],live=o.e===Infinity&&date===today(),beg=s===o.s?L.fmt(s):'00:00',end=live?'至今':e===L.start(date)+L.DAY?'24:00':L.fmt(e);
@@ -205,13 +270,14 @@ function stats(){
 }
 function render(){
  const now=Date.now(),s=L.start(date),data=L.range(rows,s,s+L.DAY,now);
- header();root.innerHTML=dayBar()+(view==='track'?`<div class="board">${dial(data,now)}${grid(data)}</div>${timeline(data)}`:stats());
+ header();root.innerHTML=dayBar()+yawnPanel()+(view==='track'?`<div class="board">${dial(data,now)}${grid(data)}</div>${timeline(data)}`:stats());
  if($('#arcs'))$('#arcs').innerHTML=arcs(data,now);
  if($('#filter'))$('#filter').onchange=e=>{filter=e.target.value;render()};
 }
 
 
 function popup(title,body){
+ delete modal.dataset.mode;
  modal.innerHTML=`<div class="heading"><h2 id="modalTitle">${esc(title)}</h2>${btn('close','','x','iconbtn','关闭')}</div>${body}<p id="error" role="alert"></p>`;
  if(!modal.open)modal.showModal();modal.scrollTop=0
 }
@@ -318,13 +384,18 @@ function toCSV(){
      out.push([d,L.stamp(s).replace('T',' '),L.stamp(e).replace('T',' '),types[L.kinds[r.k]].name,label(r.k),((e-s)/1000).toFixed(1),r.e===Infinity&&e===now?'进行中':'完成'].join(','));s=e
    }
  }
+ for(const y of yawns){
+   const ts=L.day(y.when)+' '+yawnTime(y.when);
+   out.push([L.day(y.when),ts,ts,'哈欠',label(onNow(y.when)?.k||'off'),0,'时间点'].join(','))
+ }
+ const columns=out.shift();out.sort();out.unshift(columns);
  saveFile('时迹-'+today()+'.csv','\ufeff'+out.join('\r\n'),'text/csv')
 }
 function prefs(){
  popup('设置与备份',`<div class="menu">${btn('pair','设备同步','device')}${btn('csv','导出时间明细 CSV','down')}${btn('json','备份全部记录 JSON','down')}${btn('restore','从备份合并记录','up')}${promptInstall?btn('install','安装到本机','plus'):''}</div>
  <p class="desc">记录仅存在这台设备的本地数据库中。换设备或清理应用数据前先备份。JSON 包含更正与删除历史，不含配对码，请妥善保管。</p>
  <p class="desc">日期统一按北京时间（UTC+8）。点活动立即切换，点时间线可修改。锁屏和关闭页面不会结束计时。睡觉可点「休息」后选择。</p>
- <p class="desc">时迹 1.0　·　共 ${rows.length} 段活动</p>`)
+ <p class="desc">时迹 1.1　·　共 ${rows.length} 段活动</p>`)
 }
 $('#backup').onchange=async e=>{
  const file=e.target.files[0];e.target.value='';if(!file)return;
@@ -332,9 +403,11 @@ $('#backup').onchange=async e=>{
    if(file.size>25*1024*1024)throw Error('备份不能超过 25 MB');
    const data=JSON.parse(await file.text());
    if(data.schema!=='shiji-1'||!Array.isArray(data.ops)||data.ops.length>120000||data.ops.some(x=>!L.normal(x)))throw Error('请使用时迹导出的 JSON 备份');
-   let pending=data.ops.filter(x=>!store.has(x.id));
+   const marks=data.yawns??[];
+   if(!Array.isArray(marks)||marks.length>120000||marks.some(x=>!L.normalYawn(x)))throw Error('哈欠记录格式无效');
+   let pending=[...data.ops.filter(x=>!store.has(x.id)),...marks.filter(x=>!points.has(x.id))];
    if(!pending.length){flash('已包含此备份的全部记录');modal.close();return}
-   warn('合并备份',`将合并 ${pending.length} 条新增操作。重复数据会跳过，同一时间以较晚的操作为准。`,async()=>{await store.merge(pending,'local');flash('备份已合并')},'合并')
+   warn('合并备份',`将合并 ${pending.length} 条新增操作。重复数据会跳过，同一时间以较晚的操作为准。`,async()=>{await mergeAll(pending,'local');flash('备份已合并')},'合并')
  }catch(error){fail(error)}
 };
 const storageKey='sj.pair.v1';
@@ -348,7 +421,7 @@ function connect(key){
  link?.close();link=null;
  if(!key){syncStatus('solo');return}
  syncStatus('connecting');
- const client=new SyncLink({key,read:()=>store.read(),merge:rows=>store.merge(rows,'peer'),state:code=>{if(link===client)syncStatus(code)}});
+ const client=new SyncLink({key,read:()=>[...store.read(),...points.read()],merge:items=>mergeAll(items),state:code=>{if(link===client)syncStatus(code)}});
  link=client;client.start()
 }
 function pairing(){
@@ -356,7 +429,7 @@ function pairing(){
  popup('设备同步',`<p class="pairState"><i class="signal ${status}"></i><b class="syncText">${states[status]}</b></p>
  <p class="explain">${paired?'打开另一台设备的时迹，两端同时在线时自动交换记录。两边的操作会合并，重叠的时间以较晚的操作为准。':'在一台设备上生成配对码，另一台扫码或输入。同一时刻只在一台设备上点选活动即可。'}</p>
  <div class="stack">${paired?btn('reveal','查看我的配对码','device','solid')+btn('reconnect','重新连接','sync','outline')+btn('unlink','断开配对','','bad'):btn('create','生成配对码','plus','solid')+btn('enter','我有配对码','device','outline')}</div>
- <p class="desc">配对后，含更正和删除历史的记录会端到端加密，经 EMQX 或 HiveMQ 公共中继实时转发。中继可见网络地址和流量，无需在中继存档。离线先记在本机，两端同时打开再同步。也可用 JSON 备份合并。</p>
+ <p class="desc">哈欠记录需两端都更新到 1.1 或以上。配对后，含更正和删除历史的记录会端到端加密，经 EMQX 或 HiveMQ 公共中继实时转发。中继可见网络地址和流量，无需在中继存档。离线先记在本机，两端同时打开再同步。也可用 JSON 备份合并。</p>
  <p class="desc">持有码的人可读取或更改记录。只在自己的设备间传递，勿公开分享。</p>`)
 }
 function showCode(key,create){
@@ -385,6 +458,17 @@ window.pairByScan=raw=>{
 async function action(a){
  const [cmd,value]=a.split(':');
  switch(cmd){
+ case 'yawns':return showYawns(view==='stats'?span:1);
+ case 'yawnAdd':return editYawn();
+ case 'yawnEdit':case 'yawnDel':{
+  const o=yawns.find(x=>x.id===value);
+  if(!o)throw Error('这条记录已发生变化');
+  if(cmd==='yawnEdit')return editYawn(o);
+  return warn('删除哈欠记录',`移除 ${L.day(o.when)} ${yawnTime(o.when)} 这次哈欠？`,async()=>{
+    const item=L.yawn(o.when,o,true);
+    await points.merge([item],'local');flash('已删除哈欠记录',{mark:item,before:o})
+  },'删除')
+ }
  case 'home':case 'track':case 'stats':modal.close();view=cmd==='stats'?'stats':'track';showDate(today());break;
  case 'pick':return pickDate();
  case 'prev':case 'next':return showDate(L.jump(date,cmd==='prev'?-1:1));
@@ -399,7 +483,13 @@ async function action(a){
  case 'close':candidate='';modal.close();break;
  case 'undo':{
   if(!undoable)return;
-  const last=undoable;undoable=null;await store.merge([L.undo(last)],'local');flash('已撤销');break}
+  const last=undoable;undoable=null;
+  if(last.mark){
+    const {mark,before}=last;
+    if(points.read().some(x=>x.target===mark.target&&(x.at>mark.at||(x.at===mark.at&&x.id>mark.id))))throw Error('这条记录已更改');
+    await points.merge([L.yawn(before?.when??mark.when,mark,!before)],'local');
+  }else await store.merge([L.undo(last)],'local');
+  flash('已撤销');break}
  case 'pair':return pairing();
  case 'create':return showCode(SyncLink.key(),true);
  case 'confirmPair':return enable(candidate);
@@ -413,24 +503,26 @@ async function action(a){
  case 'reconnect':connect(currentKey());return pairing();
  case 'unlink':return warn('断开这台设备？','保留本机记录并停止同步。要撤销旧配对码，请在保留的设备上重新生成配对码。',()=>{localStorage.removeItem(storageKey);connect('');flash('已断开配对')},'断开');
  case 'settings':return prefs();
- case 'json':return saveFile('时迹备份-'+today()+'.json',JSON.stringify({schema:'shiji-1',exported:L.stamp(Date.now()),ops:store.read()}),'application/json');
+ case 'json':return saveFile('时迹备份-'+today()+'.json',JSON.stringify({schema:'shiji-1',exported:L.stamp(Date.now()),ops:store.read(),yawns:points.read()}),'application/json');
  case 'csv':return toCSV();
  case 'restore':return $('#backup').click();
  case 'install':if(promptInstall){await promptInstall.prompt();promptInstall=null;modal.close()}break
  }
 }
 document.addEventListener('click',async e=>{
+ const pressed=Date.now();
  const b=e.target.closest('[data-a]');if(!b||b.disabled||!ready)return;
+ if(b.dataset.a==='yawn'){try{await recordYawn(pressed)}catch(err){fail(err)}return}
  b.disabled=true;try{await action(b.dataset.a)}catch(err){fail(err)}finally{b.disabled=false}
 });
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();promptInstall=e});
 window.addEventListener('storage',e=>{if(ready&&e.key===storageKey)connect(currentKey())});
-document.addEventListener('visibilitychange',async()=>{if(ready&&!document.hidden){await store.reload();if(follow)date=today();render()}});
+document.addEventListener('visibilitychange',async()=>{if(ready&&!document.hidden){await Promise.all([store.reload(),points.reload()]);if(follow)date=today();render()}});
 modal.addEventListener('close',()=>{if(!modal.open){candidate='';modal.innerHTML=''}});
 if(browser&&location.protocol==='https:'&&'serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 (async()=>{
  try{
-  await store.init();rows=L.project(store.read());ready=true;render();
+  await Promise.all([store.init(),points.init()]);rows=L.project(store.read());yawns=L.yawnList(points.read());ready=true;render();
   setInterval(()=>{if(view==='stats'&&ready&&!document.hidden&&!modal.open)render()},30000);
   setInterval(tick,1000);
   try{connect(currentKey())}catch(e){syncStatus('error')}
